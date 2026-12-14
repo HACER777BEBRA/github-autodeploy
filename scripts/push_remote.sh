@@ -62,7 +62,14 @@ fi
 
 ssh_dir="$(mktemp -d)"
 bundle="$(mktemp -d)"
-trap 'rm -rf "$ssh_dir" "$bundle"' EXIT
+cleanup() {
+  # Закрыть общее SSH-соединение (ControlMaster), если оно успело открыться.
+  if [ -n "${ssh_config:-}" ] && [ -f "$ssh_config" ]; then
+    ssh -F "$ssh_config" -O exit autodeploy-target 2>/dev/null || true
+  fi
+  rm -rf "$ssh_dir" "$bundle"
+}
+trap cleanup EXIT
 umask 077
 
 key_file="$ssh_dir/key"
@@ -76,7 +83,10 @@ cp "$COMPOSE_FILE" "$bundle/docker-compose.prod.yml"
 unset SECRETS_JSON SSH_PRIVATE_KEY GHCR_TOKEN
 
 expected="$(printf '%s' "$SSH_HOST_FINGERPRINT" | tr -d '[:space:]')"
-scan="$(ssh-keyscan -T 10 -p "$server_port" "$SERVER_IP" 2>/dev/null || true)"
+# Каждый тип ключа ssh-keyscan запрашивает отдельным TCP-подключением. Без -t свежий OpenSSH
+# перебирает и sk-*-типы (5 подключений за секунду), и сервер с `ufw limit 22/tcp`
+# (6 новых подключений за 30 с с одного IP) отклоняет следующий ssh: «Connection refused».
+scan="$(ssh-keyscan -T 10 -t ed25519,ecdsa,rsa -p "$server_port" "$SERVER_IP" 2>/dev/null || true)"
 found=0
 while IFS= read -r line; do
   case "$line" in
@@ -106,6 +116,11 @@ ssh_config="$ssh_dir/config"
   echo "  UserKnownHostsFile ${known_hosts}"
   echo "  ServerAliveInterval 30"
   echo "  ServerAliveCountMax 40"
+  # Все ssh/scp выкладки (и POST_DEPLOY_SCRIPT) идут по одному TCP-подключению:
+  # иначе вместе с ssh-keyscan набирается больше 5 подключений за 30 с (см. выше).
+  echo "  ControlMaster auto"
+  echo "  ControlPath ${ssh_dir}/cm-%C"
+  echo "  ControlPersist 120"
 } > "$ssh_config"
 
 remote() {
