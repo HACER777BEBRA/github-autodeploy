@@ -47,12 +47,14 @@ jobs:
 | `SERVER_IP`, `SERVER_USER` | куда выкладывать |
 | `SERVER_PORT` | порт SSH, если не `22` (необязательно) |
 | `SSH_PRIVATE_KEY` | ключ без пароля для входа на сервер |
-| `SSH_HOST_FINGERPRINT` | `SHA256:...` ключа сервера, сверяется с `ssh-keyscan` |
+| `SSH_HOST_FINGERPRINT` | `SHA256:...` ключа сервера (ed25519, ecdsa или rsa), сверяется с `ssh-keyscan` |
 | всё из `env_keys` | попадёт в `.env` на сервере |
 | `BOT_TOKEN`, `LOG_CHAT_ID` | необязательно: уведомление в Telegram, см. ниже |
 | `AUTODEPLOY_TOKEN` | только если этот репозиторий приватный: токен с правом чтения на него |
 
 Отпечаток сервера: `ssh-keyscan -t ed25519 HOST | ssh-keygen -lf -` (для нестандартного порта — `ssh-keyscan -p PORT ...`).
+
+Выкладка открывает к серверу 4 SSH-подключения: 3 у `ssh-keyscan` (по одному на тип ключа) и одно общее для всех `ssh`/`scp` (ControlMaster). Поэтому `ufw limit 22/tcp` (не больше 5 новых подключений за 30 с) её не блокирует.
 
 ### Уведомления в Telegram
 
